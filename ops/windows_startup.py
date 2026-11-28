@@ -7,7 +7,11 @@ import re
 import runpy
 import subprocess
 import sys
+import threading
+import time
 import urllib.request
+from datetime import datetime, timezone
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -15,6 +19,7 @@ import psutil
 import win32api
 import win32com.client
 import win32crypt
+import win32job
 import win32security
 
 SCRIPT = Path(__file__).resolve()
@@ -28,6 +33,7 @@ NAMES = {"server": "Hardware Monitor MCP - Server", "tunnel": "Hardware Monitor 
 SOURCE = "HardwareMonitorMCP-v0.1 " + str(ROOT)
 KEYS = ("CONTROL_PLANE_TUNNEL_ID", "CONTROL_PLANE_API_KEY", "CONTROL_PLANE_HTTP_PROXY")
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
+MCP_STARTUP_TIMEOUT = 60
 
 
 def settings():
@@ -99,6 +105,92 @@ def owned(pid, role):
     return False
 
 
+def mcp_initialized(timeout=4):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "local-status", "version": "1"}}}
+    request = urllib.request.Request(URL, data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=timeout) as response:
+            return json.load(response)["result"]["serverInfo"]["name"] == "Hardware Monitor"
+    except (OSError, HTTPException, KeyError, ValueError, TypeError):
+        return False
+
+
+def retry_mcp_initialize(deadline, ready):
+    while (remaining := deadline - time.monotonic()) > 0:
+        if mcp_initialized(timeout=min(4, remaining)):
+            if time.monotonic() < deadline:
+                ready.set()
+            return
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(1, remaining))
+
+
+def wait_for_mcp():
+    deadline = time.monotonic() + MCP_STARTUP_TIMEOUT
+    ready = threading.Event()
+    # urllib's socket timeout is per operation. Bound the whole readiness wait
+    # even if a loopback endpoint keeps sending an incomplete response.
+    probe = threading.Thread(target=retry_mcp_initialize, args=(deadline, ready), daemon=True)
+    probe.start()
+    probe.join(max(0, deadline - time.monotonic()))
+    return ready.is_set()
+
+
+def log_tunnel(event):
+    # Callers supply fixed messages and numeric exit codes only.
+    try:
+        STATE.mkdir(parents=True, exist_ok=True)
+        with (STATE / "tunnel-startup.log").open("a", encoding="utf-8") as log:
+            log.write(f"{datetime.now(timezone.utc).isoformat()} {event}\n")
+    except OSError:
+        pass
+
+
+def bind_tunnel_lifetime():
+    # The child inherits job membership at creation, including during a task stop.
+    job = win32job.CreateJobObject(None, "")
+    limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
+    limits["BasicLimitInformation"]["LimitFlags"] = win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
+    win32job.AssignProcessToJobObject(job, win32api.GetCurrentProcess())
+    # Only the worker holds this non-inheritable handle. Windows closes it on worker exit.
+    job.Detach()
+
+
+def tunnel_worker():
+    if clients():
+        log_tunnel("Startup skipped because the tunnel client is already running.")
+        return 20
+    values = settings()
+    if not values:
+        log_tunnel("Startup skipped because saved connection settings are missing.")
+        return 21
+    log_tunnel(f"Waiting up to {MCP_STARTUP_TIMEOUT} seconds for MCP initialize.")
+    if not wait_for_mcp():
+        log_tunnel("MCP initialize timed out.")
+        return 22
+    log_tunnel("MCP initialize succeeded.")
+    # A manually started client may have appeared while the server was starting.
+    if clients():
+        log_tunnel("Startup skipped because the tunnel client is already running.")
+        return 20
+    bind_tunnel_lifetime()
+    env = os.environ.copy()
+    env.update(values)
+    env.update(LOG_FILE="stdout", LOG_HTTP_RAW_UNSAFE="false", OPEN_WEB_UI="false")
+    args = [str(CLIENT), "run", "--mcp.server-url=" + URL, "--health.listen-addr", "127.0.0.1:0"]
+    log_tunnel("Launching the tunnel client.")
+    result = subprocess.run(args, cwd=CLIENT.parent, env=env, creationflags=NO_WINDOW,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL).returncode
+    log_tunnel(f"Tunnel client exited with code {result}.")
+    return result
+
+
 def worker(role):
     # pythonw supplies no console streams; Uvicorn inspects isatty() on startup.
     if sys.stdout is None:
@@ -111,18 +203,11 @@ def worker(role):
         os.chdir(ROOT)
         runpy.run_module("hardware_monitor.server", run_name="__main__")
         return 0
-    if clients():
-        return 20
-    values = settings()
-    if not values:
-        return 21
-    env = os.environ.copy()
-    env.update(values)
-    env.update(LOG_FILE="stdout", LOG_HTTP_RAW_UNSAFE="false", OPEN_WEB_UI="false")
-    args = [str(CLIENT), "run", "--mcp.server-url=" + URL, "--health.listen-addr", "127.0.0.1:0"]
-    return subprocess.run(args, cwd=CLIENT.parent, env=env, creationflags=NO_WINDOW,
-                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL).returncode
+    try:
+        return tunnel_worker()
+    except Exception:
+        log_tunnel("Tunnel worker failed.")
+        raise
 
 
 def scheduler():
@@ -178,16 +263,7 @@ def status():
     sockets = listeners()
     local = [c for c in sockets if c.laddr.ip == "127.0.0.1" and c.laddr.port == 8765]
     print("Server listener:", ", ".join(f"PID {c.pid} managed={owned(c.pid, 'server')}" for c in local) or "absent")
-    try:
-        body = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "local-status", "version": "1"}}}
-        request = urllib.request.Request(URL, data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
-        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=4) as response:
-            ok = json.load(response)["result"]["serverInfo"]["name"] == "Hardware Monitor"
-    except (OSError, KeyError, ValueError):
-        ok = False
-    print("Local Hardware Monitor MCP initialize:", ok)
+    print("Local Hardware Monitor MCP initialize:", mcp_initialized())
     processes = clients()
     print("Tunnel processes:", len(processes), "connection settings saved:", SECRET.exists())
     for p in processes:
