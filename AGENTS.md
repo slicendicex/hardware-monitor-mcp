@@ -1,61 +1,39 @@
-# Инструкции coding-агентам
+# Coding agent instructions
 
-В WSL прочитай локальные инструкции `~/.codex/RTK.md` и используй `rtk` для команд оболочки.
+In WSL, read `~/.codex/RTK.md` and prefix shell commands with `rtk`.
 
-## Начало сессии
+## Start here
 
-С уже загруженными инструкциями прочитай [оперативное состояние](docs/PROJECT_STATE.md) и проверь `rtk git status --short --branch`. Сопоставь ближайший шаг с запросом пользователя. Уже доступные документы перечитывай только при изменении или нехватке контекста.
+Read [PROJECT_STATE.md](docs/PROJECT_STATE.md), run `rtk git status --short --branch`, and check the next step against the request. Reread documents when they change or when you need context.
 
-| Задача | Что открыть дополнительно |
+| Task | Read |
 |---|---|
-| Новая версия | Строку версии в [ROADMAP.md](ROADMAP.md) и релевантный раздел [архитектуры](docs/ARCHITECTURE.md). |
-| Архитектурное изменение | Описание затронутого компонента и соответствующие [ADR](docs/decisions/). |
-| Отладка | Подходящую запись [LESSONS.md](docs/LESSONS.md). |
-| Анализ истории | [CHANGELOG.md](CHANGELOG.md) и нужный фрагмент истории Git. |
-| Изменение поведения | Исходный код затронутого модуля и его тесты. |
+| Release work | The relevant [roadmap](ROADMAP.md) row and [architecture](docs/ARCHITECTURE.md) section |
+| Architecture change | The affected component and its [ADRs](docs/decisions/) |
+| Debugging | The relevant [lesson](docs/LESSONS.md) |
+| History | [CHANGELOG.md](CHANGELOG.md) and the relevant Git history |
+| Behavior change | The affected code and tests |
 
-## Разработка версии
+## Development
 
-1. Сверь границы версии с ROADMAP.md. Согласуй концептуальные изменения карты с пользователем.
-2. Составь план реализации.
-3. Изучи релевантные модули.
-4. Реализуй согласованный объём.
-5. Добавь или обнови тесты.
-6. Проверь совместимость существующих инструментов и форматов.
-7. Запусти доступные тесты.
-8. Обнови затронутую документацию и PROJECT_STATE.md.
-9. Дай краткий отчёт с результатами и оставшимися ограничениями.
+- Confirm release scope against the roadmap. Ask the user before changing its direction or starting the next version.
+- Plan the work, inspect the affected code, and implement the agreed scope. Update tests and check compatibility with existing tools and formats.
+- Run available tests and report results, the test environment, and remaining limitations. Update the relevant docs and project state.
+- To close a release, check every roadmap acceptance criterion, update its status and the next version, and record the changes in the changelog. Update the architecture when it changes.
 
-Приступай к следующей версии только по указанию пользователя.
+## Environment and safety
 
-## Среда и безопасность
+- Develop in WSL Ubuntu with Codex CLI. Run and verify hardware readings on Windows with Python 3.14. WSL tests cover the WSL environment.
+- Serve Streamable HTTP only on `http://127.0.0.1:8765/mcp`. Preserve TLS verification. External access uses the Windows OpenAI Secure MCP Tunnel client and requires a proxy. The user manages tunnel settings and Windows Firewall rules.
+- Keep v0.1 MCP access read-only for hardware telemetry and the approved [LLM Monitor](docs/decisions/004-llm-monitor.md). Prohibit arbitrary commands, unrestricted filesystem access, and hardware changes.
+- Design and get approval for each future MCP capability that controls a session, writes metrics, or runs a benchmark. Specify side effects and tool annotations. Distinguish application state, such as a sampling session or its database, from host settings for hardware, the OS, or the network. A roadmap entry alone grants no authority.
+- Keep API keys, proxy credentials, and tunnel IDs out of Git.
+- Commit, push, or publish only on explicit request. Before committing, review `git diff --cached --name-status` and `git diff --cached`. Verify both identities locally with `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT`. Use the agreed public name and GitHub noreply address. Keep personal values out of reports.
 
-Разработка ведётся в WSL Ubuntu через Codex CLI. Целевая среда исполнения — Windows с Python 3.14. Тесты WSL характеризуют только среду WSL. Аппаратные показания подтверждай запуском в Windows.
+## Documentation
 
-Сервер слушает исключительно `http://127.0.0.1:8765/mcp` через Streamable HTTP. Внешнее подключение обслуживает OpenAI Secure MCP Tunnel с клиентом в Windows. Внешний сетевой доступ требует прокси.
-
-- В v0.1 предоставляй через MCP только чтение аппаратной телеметрии. Исключи произвольные команды, неограниченный доступ к файловой системе и изменение аппаратных настроек.
-- Сохраняй привязку к loopback и проверку TLS. Оставь существующую конфигурацию туннеля и правила Windows Firewall в ведении пользователя.
-- Исключи ключи API, реквизиты прокси и идентификаторы туннеля из Git.
-- Перед коммитом проверь список и содержимое индексированных изменений через `git diff --cached --name-status` и `git diff --cached`. Проверь фактические имя и почту автора и коммитера локально через `git var GIT_AUTHOR_IDENT` и `git var GIT_COMMITTER_IDENT`. Используй согласованные публичное имя и адрес GitHub noreply. Не выводи личные значения в отчёт.
-- Коммит, push и публикация требуют явного указания пользователя.
-
-Состояние приложения включает, например, активный сеанс сбора или записи собственной базы метрик. К состоянию хоста относятся настройки оборудования, ОС и сети. Для будущего управления сеансом, записи метрик или запуска бенчмарка отдельно спроектируй и согласуй каждое новое полномочие MCP, его побочные эффекты и аннотации при работе над соответствующей версией. Пункт дорожной карты сам по себе полномочий не предоставляет.
-
-## Управление контекстом
-
-Опирайся на рабочее дерево и воспроизводимые проверки. Новая сессия должна обходиться без переписки. Храни направление проекта в ROADMAP.md, текущий факт и следующий шаг в PROJECT_STATE.md, устройство реализации в ARCHITECTURE.md, изменения версий в CHANGELOG.md. Используй ссылки вместо копирования разделов.
-
-Фактическое поведение проверяй по коду, конфигурации и тестам. Утверждённые цели и ограничения заданы ROADMAP.md и AGENTS.md. При расхождении запиши его в PROJECT_STATE.md и согласуй изменение ограничений с пользователем. Помечай внешние результаты с указанием источника.
-
-После существенной задачи замени устаревшие сведения в PROJECT_STATE.md. Ориентир — до 100 строк или около 1500 токенов. Различай проверенные результаты, предположения и планы. Указывай известные ограничения, неудачные и невыполненные проверки.
-
-## Завершение версии
-
-1. Сопоставь реализацию с каждым критерием готовности версии в ROADMAP.md.
-2. Выполни доступные тесты и укажи среду запуска.
-3. Зафиксируй результаты и ограничения в PROJECT_STATE.md.
-4. Обнови CHANGELOG.md и, при изменении архитектуры, ARCHITECTURE.md.
-5. После проверки критериев обнови статус версии в ROADMAP.md и укажи следующую запланированную версию в PROJECT_STATE.md.
-6. Существенное архитектурное решение оформи новым ADR. При замене сохрани предыдущую запись, обнови её статус и свяжи обе записи. Дополняй LESSONS.md только новым воспроизводимым опытом.
-7. Проверь относительные ссылки и якоря между документами.
+- Write documentation in English. Keep every entry short and clear. Use brief paragraphs or bullets, omit filler, and link to existing details instead of repeating them.
+- Keep release scope in the roadmap, current facts and next steps in project state, design in the architecture, and release changes in the changelog. A new session should have enough context without chat history.
+- Verify behavior from code, configuration, and tests. Record conflicts with the roadmap or these instructions in project state and agree on scope changes with the user.
+- After substantial work, replace outdated project state. Aim for under 100 lines or about 1,500 tokens. Distinguish verified results, assumptions, and plans. Cite external evidence and record failed or pending checks.
+- Record significant architecture decisions in an ADR. Keep superseded ADRs, update their status, and cross-link the decisions. Add only reproducible lessons and check relative links and anchors.

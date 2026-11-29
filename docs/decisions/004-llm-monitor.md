@@ -1,11 +1,11 @@
-# ADR-004 — Фоновый сбор метрик LM Studio и локальная история
+# ADR-004 — Background LM Studio monitoring
 
-| Поле | Значение |
-|---|---|
-| Date | 2026-11-28 |
-| Status | Accepted |
-| Context | Пользователь согласовал LLM Monitor до v0.2. Для записи метрик всех наблюдаемых инференсов подписка должна работать между MCP-вызовами. |
-| Decision | Один сборщик на ASGI-приложение. REST используется для состояния моделей, фиксированная команда `lms` — для событий завершения инференса. Встроенный `sqlite3` хранит до 10 000 нормализованных записей. MCP читает состояние и историю. |
-| Rationale | В stateless HTTP закреплённый MCP SDK запускает низкоуровневый lifespan для отдельного запроса. Жизненный цикл ASGI обеспечивает одну подписку и управляемую остановку. Раздельные статусы отражают независимые отказы REST, CLI и базы. |
-| Consequences | Обрывы и неподдерживаемые события оставляют пробелы в метриках. Сырой поток проходит через память парсера. Хранилище и ответы MCP получают только разрешённые поля метаданных и статистики. |
-| Related files | [Архитектура](../ARCHITECTURE.md#llm-monitor), [дорожная карта](../../ROADMAP.md), [контракт инструментов](../../README.md#llm-monitor) |
+Accepted 2026-11-28 as a v0.1 addendum.
+
+Own one collector per ASGI app so log collection continues between MCP requests and stops with the app. The pinned SDK's low-level lifespan runs per request in stateless HTTP.
+
+Use REST for model state and a fixed `lms` command for completed inference events. Report REST, CLI, and database health independently. Keep up to 10,000 normalized records in SQLite and expose status and history as read-only tools.
+
+The parser handles raw events in memory and stores only allowed metadata and statistics. Disconnects and unsupported events can leave gaps.
+
+[Architecture](../ARCHITECTURE.md#llm-monitor) · [Roadmap](../../ROADMAP.md) · [Tool reference](../../README.md#llm-monitor)

@@ -1,40 +1,36 @@
-# Архитектура v0.1
+# Architecture
 
-## Путь запроса
+## Transport and access
 
-Локальный MCP-клиент обращается к `http://127.0.0.1:8765/mcp`. Предусмотренный внешний маршрут проходит от ChatGPT через OpenAI Secure MCP Tunnel и Windows tunnel-client к той же точке. Сервер FastMCP использует stateless Streamable HTTP с JSON-ответами. Аппаратные инструменты читают датчики по запросу, а LLM Monitor читает состояние фонового сборщика и историю. Результат возвращается в `structuredContent`.
+FastMCP serves stateless Streamable HTTP with JSON and `structuredContent` at `http://127.0.0.1:8765/mcp`. ChatGPT reaches it through the separate Windows OpenAI Secure MCP Tunnel client.
 
-При автозапуске `ops/windows_startup.py` использует один и тот же запрос MCP `initialize` для команды `status` и ожидания готовности сервера. Запрос к loopback обходит прокси. Перед созданием процесса туннеля фоновый скрипт включает себя в Windows Job Object с флагом `KILL_ON_JOB_CLOSE`. Клиент наследует членство при запуске, а дескриптор остаётся у фонового процесса. Windows закрывает его при выходе или принудительной остановке этого процесса и завершает оставшиеся процессы задания.
+All tools are explicitly registered with `readOnlyHint`. They expose no command, path, or registry-key parameters. System information omits usernames, hostnames, and network addresses.
 
-## Компоненты и инструменты
+Windows startup uses one proxy-free MCP `initialize` probe for status and tunnel readiness. Each worker owns a Windows Job Object with `KILL_ON_JOB_CLOSE`. The tunnel client or LMS process inherits membership and stops when Windows closes the job handle.
 
-Все модули расположены в `src/hardware_monitor/`. Сборщики возвращают обычные словари, что позволяет проверять измерения независимо от транспорта.
+## Components
 
-| Модуль | MCP-инструмент | Источник и ответственность |
-|---|---|---|
-| cpu.py | get_cpu_stats | psutil измеряет загрузку каждого логического CPU за 200 мс. Общая загрузка — среднее этой выборки. Отдельно читаются число физических и логических ядер и частота в MHz. |
-| memory.py | get_ram_stats | Один вызов virtual_memory даёт согласованный набор total_mib, used_mib, available_mib и utilization_percent. |
-| gpu.py | get_gpu_stats | Инициализирует NVML, читает карту с индексом 0, освобождает NVML после чтения. Возвращает имя, загрузку, объёмы VRAM, температуру и мощность. |
-| system.py | get_system_info | Объединяет модель CPU, ядра, объёмы RAM и VRAM, модель GPU, семейство и выпуск ОС и версию Python. В Windows модель CPU берётся из фиксированного значения реестра ProcessorNameString. |
-| readings.py | Внутренний модуль | Содержит коэффициент перевода байтов в MiB и общий обработчик недоступных значений. |
-| server.py | get_snapshot | Регистрирует MCP-инструменты. Снимок последовательно вызывает CPU, RAM и GPU и ставит метку времени по завершении. |
-| lmstudio.py | get_lmstudio_status, get_last_inference, get_inference_history | Опрос REST, подписка на поток завершённых инференсов, нормализация записей и ответы MCP. |
-| inference_store.py | Внутренний модуль | Одна таблица SQLite с ограниченным числом записей и индексом по времени UTC. Запись и удаление записей сверх лимита выполняются в одной транзакции. |
+Modules live under [src/hardware_monitor](../src/hardware_monitor/). Collectors return Python dictionaries and can be tested independently of MCP.
+
+| Module | Tools and responsibility |
+|---|---|
+| `cpu.py` | `get_cpu_stats` samples logical CPU utilization over 200 ms and averages it. Reports core counts and frequency in MHz. |
+| `memory.py` | `get_ram_stats` reads total, used, available, and utilization from one psutil call. |
+| `gpu.py` | `get_gpu_stats` reads GPU 0 via NVML and releases NVML after sampling. |
+| `system.py` | `get_system_info` returns hardware, OS, and Python details. The Windows CPU name comes from `ProcessorNameString`. |
+| `readings.py` | Defines the MiB conversion and handles unavailable readings. |
+| `server.py` | Registers tools. `get_snapshot` returns the full `cpu`, `ram`, and `gpu` results with an ISO 8601 UTC timestamp at completion. |
+| `lmstudio.py` | Polls REST, reads LMS events, and serves the [LLM Monitor tools](../README.md#llm-monitor). |
+| `inference_store.py` | Indexes SQLite records by UTC and prunes old rows in the write transaction. |
+
+## Telemetry
+
+Memory uses MiB, temperature uses °C, and power uses watts. `memory_utilization_percent` measures NVML memory activity. `vram_used_percent` is the fraction of VRAM allocated.
+
+Missing readings use `null` and a reason in `unavailable`. The GPU result contains `gpu: null` if no card is available or NVML cannot start. A single sensor failure leaves other fields available.
 
 ## LLM Monitor
 
-Сборщик запускается в жизненном цикле ASGI-приложения и обрабатывает запросы MCP независимо от состояния LM Studio. REST опрашивается каждые пять секунд с таймаутом и без прокси. Один фоновый поток читает JSON Lines из stdout дочернего `lms`, запускаемого с фиксированными аргументами. Для подписки сборщик добавляет адреса loopback в `NO_PROXY` дочернего процесса. При обрыве поток перезапускается с задержкой от 1 до 30 секунд. Штатная остановка завершает дочерний процесс, а задача автозапуска сервера включает его в Windows Job Object на случай принудительного завершения.
+The ASGI lifespan owns one collector. It polls REST every five seconds without a proxy and reads JSON Lines from one `lms` process using fixed arguments. The child gets loopback entries in `NO_PROXY`. After a disconnect, the collector retries with a 1–30 second delay. Shutdown terminates the child.
 
-Парсер принимает `llm.prediction.output`, преобразует Unix-время из миллисекунд в UTC и передаёт в базу только идентификатор модели и разрешённые метрики. Поля статистики, отсутствующие в событии, сохраняются как `null`. Кадры свыше 1 МиБ пропускаются. История доступна при отказе REST и CLI, если SQLite доступна. [ADR-004](decisions/004-llm-monitor.md).
-
-## Контракт телеметрии
-
-В снимке ключи `cpu`, `ram` и `gpu` содержат полные ответы соответствующих сборщиков. Внутри ответа GPU ключ `gpu` содержит объект карты либо null. Поле `timestamp_utc` содержит строку ISO 8601 со смещением +00:00. Снимок охватывает интервал последовательного чтения.
-
-Память выражена в MiB (2²⁰ байт), температура в °C, мощность и её предел в W. NVML возвращает мощность в милливаттах, сборщик делит её на 1000. Поле `memory_utilization_percent` отражает долю времени активности памяти по NVML, а `vram_used_percent` вычисляется из занятого и общего объёма VRAM.
-
-Если источник сообщает об ожидаемой ошибке, соответствующее значение становится null, а словарь `unavailable` связывает поле с причиной. Отсутствие карты или ошибка инициализации NVML отражается на уровне объекта GPU. Отказ отдельного датчика оставляет остальные доступные поля в ответе. В нормальном ответе словарь причин пуст.
-
-## Граница доступа
-
-Привязка к IPv4 loopback ограничивает сетевую доступность. Все MCP-инструменты явно зарегистрированы и помечены `readOnlyHint`. Клиент не передаёт команды, пути или имена ключей реестра. Фоновая запись метрик происходит независимо от MCP-вызовов. Состав системных полей фиксирован и исключает имя пользователя, имя машины и сетевые адреса. Туннель работает отдельным процессом Windows. Запланированные компоненты перечислены в [дорожной карте](../ROADMAP.md).
+The parser accepts `llm.prediction.output` frames up to 1 MiB, converts Unix milliseconds to UTC, and stores only allowed metadata and statistics. Missing metrics use `null`. Stored history stays readable during REST or CLI outages while SQLite is available. [ADR-004](decisions/004-llm-monitor.md)

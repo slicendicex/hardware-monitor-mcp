@@ -1,10 +1,10 @@
 # Hardware Monitor MCP v0.1
 
-Локальный сервер телеметрии Windows для Local AI Lab. Рабочая точка подключения — `http://127.0.0.1:8765/mcp`, транспорт Streamable HTTP. Пять аппаратных инструментов собирают показания по запросу. Три инструмента LLM Monitor читают данные фонового сборщика. Все восемь инструментов имеют аннотацию `readOnlyHint`.
+Windows telemetry for Local AI Lab. The server exposes eight read-only tools over Streamable HTTP at `http://127.0.0.1:8765/mcp`. Five tools cover hardware and three cover LM Studio.
 
-## Установка и запуск в PowerShell
+## Install and run
 
-Из каталога проекта на Windows x64 с установленным Python 3.14 выполните следующие команды. Для загрузки пакетов потребуется доступ к PyPI через настроенный в вашей среде прокси.
+From the project root in Windows PowerShell, use Python 3.14 x64 and your configured PyPI proxy.
 
 ```powershell
 py -3.14 -m venv .venv
@@ -12,21 +12,21 @@ py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m hardware_monitor.server
 ```
 
-Для остановки нажмите Ctrl+C. Виртуальное окружение используется напрямую, поэтому менять политику выполнения PowerShell не требуется.
+Press Ctrl+C to stop. For offline installation, see [Lessons](docs/LESSONS.md#l-01-pip-returns-http-407).
 
 ## LLM Monitor
 
-Для сбора запустите LM Studio, включите её локальный REST API на `127.0.0.1:1234` и проверьте, что `lms.exe` доступен в `PATH` пользователя, запускающего MCP. Если REST API требует токен, текущая реализация покажет HTTP-статус отказа. Подписка `lms` и чтение истории работают независимо от REST.
+Run LM Studio and put `lms.exe` on the MCP user's `PATH`. Enable the local REST API at `127.0.0.1:1234` for model discovery. If the API requires a token, the REST status reports the HTTP error. CLI collection and history work independently.
 
-| Инструмент | Что возвращает |
+| Tool | Result |
 |---|---|
-| `get_lmstudio_status` | Состояние REST API, загруженные экземпляры моделей, состояние процесса `lms` и SQLite. `listening` означает, что процесс подписки запущен. |
-| `get_last_inference` | Последняя сохранённая запись или `null` при пустой истории. |
-| `get_inference_history` | Записи от новых к старым. Необязательные `start_utc` и `end_utc` принимают ISO 8601 со смещением. Начало включительно, конец исключительно. `limit` по умолчанию 100, допустимы значения от 1 до 500. |
+| `get_lmstudio_status` | REST health, loaded model instances, CLI stream and SQLite health. `listening` means the CLI process is running. |
+| `get_last_inference` | Latest record or `null`. |
+| `get_inference_history` | Newest records first. Optional bounds `start_utc` (inclusive) and `end_utc` (exclusive) accept ISO 8601 with an offset. `limit` is 1–500, default 100. |
 
-В `%LOCALAPPDATA%\HardwareMonitorMCP\inference.sqlite3` сохраняются последние 10 000 записей. Запись содержит UTC, идентификатор модели, количество токенов, токены в секунду и время в секундах, когда эти метрики есть в событии. Сборщик отбрасывает текст промпта и ответа. При обрыве потока подписка повторяется автоматически, а история остаётся доступной. Инференсы, пропущенные во время обрыва, могут отсутствовать в истории.
+SQLite keeps the latest 10,000 records in `%LOCALAPPDATA%\HardwareMonitorMCP\inference.sqlite3`. Records contain UTC timestamps, model IDs, and available token counts, throughput, and timing. Prompt and response text are discarded. The stream reconnects after a disconnect. Events missed while it was down may be absent from history.
 
-## Локальная проверка
+## Verify locally
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip check
@@ -34,43 +34,33 @@ py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -c "from hardware_monitor.server import get_snapshot; import json; print(json.dumps(get_snapshot(), indent=2))"
 ```
 
-Последняя команда снимает показания на машине запуска. Интеграционный тест поднимает тот же MCP app на свободном порту loopback, выполняет initialize, tools/list и вызывает каждый инструмент через SDK. На Windows проверьте модель GPU и общий объём VRAM, а также изменение загрузки под обычной рабочей нагрузкой. Тесты WSL характеризуют окружение WSL.
+The MCP smoke test calls all tools on a spare loopback port. Use the snapshot on Windows to check GPU name, total VRAM, and utilization under load.
 
-## Подключение к существующему туннелю
+## Use an existing tunnel
 
-Запустите сервер в Windows и оставьте окно PowerShell открытым. Локальный адрес назначения для уже настроенного tunnel-client — `http://127.0.0.1:8765/mcp`. Если действующий маршрут указывает на этот адрес, запустите клиент привычной командой и выберите существующее подключение в ChatGPT. Запрос `get_system_info` передаст в ChatGPT характеристики оборудования. При несовпадении адреса действующего маршрута потребуется отдельное согласование настройки туннеля. Для локальной проверки запуск туннеля не требуется.
+If the existing tunnel targets `http://127.0.0.1:8765/mcp`, start its Windows client and select the connection in ChatGPT. Call `get_system_info` to verify access. Local checks work without a tunnel.
 
-## Автозапуск при входе в Windows
+## Windows logon startup
 
-Из корня проекта в обычном Windows PowerShell один раз выполните:
+Run this from the project root.
 
 ```powershell
 .\.venv\Scripts\python.exe .\ops\windows_startup.py install
 ```
 
-Используйте PowerShell с окружением ручного запуска или введите недостающие значения в скрытые запросы: существующий tunnel ID, ключ control plane и полный URL прокси. Установщик берёт их из CONTROL_PLANE_TUNNEL_ID, CONTROL_PLANE_API_KEY (также поддерживается OPENAI_API_KEY) и CONTROL_PLANE_HTTP_PROXY. Вводите секреты только в локальном приглашении. Копия хранится под Windows DPAPI текущего пользователя в `%LOCALAPPDATA%\HardwareMonitorMCP\connection.dpapi`. Для смены параметра повторите install из сеанса с новым значением переменной.
+The installer reads `CONTROL_PLANE_TUNNEL_ID`, `CONTROL_PLANE_API_KEY` (or `OPENAI_API_KEY`), and `CONTROL_PLANE_HTTP_PROXY`. Enter missing values at the hidden local prompts. It stores a per-user DPAPI copy at `%LOCALAPPDATA%\HardwareMonitorMCP\connection.dpapi`. Rerun `install` to update values or after moving the project.
 
-Планировщик создаёт две задачи «Hardware Monitor MCP - Server» и «Hardware Monitor MCP - Tunnel» с триггером входа пользователя и обычными правами. Для запуска используется Windows pythonw.exe. Клиент ожидается в соседней папке `..\tunnel_client\tunnel-client.exe`. После перемещения проекта потребуется заново настроить задачи. Сервер стартует независимо от сети. Клиент v0.0.21 сам повторяет обращения к недоступному прокси. Работающий клиент из той же папки и занятый порт сохраняются.
-
-Задача туннеля ждёт до 60 секунд, пока локальный сервер успешно ответит на MCP `initialize`, и затем запускает клиент. При остановке задачи отдельный Windows Job Object завершает её дочерний процесс — `tunnel-client.exe` для задачи туннеля или `lms.exe` для задачи сервера. Зарегистрированные задачи используют обновлённый скрипт при следующем запуске. Если после остановки старой задачи остался клиент, завершите этот экземпляр отдельно перед следующим запуском задачи.
+Task Scheduler registers **Hardware Monitor MCP - Server** and **Hardware Monitor MCP - Tunnel** under the current user. The tasks use `pythonw.exe` and expect the client at `..\tunnel_client\tunnel-client.exe`. The tunnel waits up to 60 seconds for MCP initialization. An existing listener or client keeps running. The client retries proxy failures. At shutdown, each task's Windows Job Object cleans up its children.
 
 ```powershell
 .\.venv\Scripts\python.exe .\ops\windows_startup.py status
 .\.venv\Scripts\python.exe .\ops\windows_startup.py remove
 ```
 
-Первая команда проверяет задачи, владельца порта, MCP initialize и готовность туннеля с успешным control-plane poll. `managed=True` указывает на запуск через проектный фоновый скрипт. Код задачи 20 означает пропуск из-за занятого порта или уже работающего клиента, 21 — отсутствие сохранённых реквизитов, 22 — истечение времени ожидания MCP. Журнал `%LOCALAPPDATA%\HardwareMonitorMCP\tunnel-startup.log` содержит фиксированные сообщения о запуске и числовой код выхода клиента. Для проверки свежих данных после обычного входа попросите ChatGPT вызвать get_snapshot и проверьте timestamp_utc. Команда remove останавливает задачи и удаляет их вместе с копией DPAPI; ручная конфигурация остаётся доступной.
+- `status` checks tasks, port ownership, MCP initialization, and tunnel readiness, including a successful control-plane poll. `managed=True` marks a project worker. Task codes are 20 for a skipped launch, 21 for missing credentials, and 22 for the MCP timeout. Startup events and client exit codes are in `%LOCALAPPDATA%\HardwareMonitorMCP\tunnel-startup.log`.
+- `remove` stops and deletes both tasks and removes the DPAPI copy. Manual connection settings remain available.
+- After Windows logon, call `get_snapshot` in ChatGPT and check that `timestamp_utc` is recent.
 
-По подтверждению пользователя, ChatGPT успешно вызвал `get_snapshot` через существующий туннель. Сквозная проверка автозапуска после перезагрузки и входа в Windows остаётся открытой.
+## Project docs
 
-## Документация проекта
-
-- [ROADMAP.md](ROADMAP.md) — границы версий и критерии готовности.
-- [AGENTS.md](AGENTS.md) — порядок начала сессии и разработки.
-- [PROJECT_STATE.md](docs/PROJECT_STATE.md) — текущая версия, последние проверки и ближайшая задача.
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — модули, инструменты и смысл показателей.
-- [Архитектурные решения](docs/decisions/) — принятые решения и их последствия.
-- [LESSONS.md](docs/LESSONS.md) — разбор воспроизводимых проблем и способы проверки.
-- [CHANGELOG.md](CHANGELOG.md) — изменения и ограничения выпусков.
-
-Прямые зависимости закреплены в pyproject.toml, версии зависимостей Windows x64 Python 3.14 — в requirements-win314.txt. [Документация SDK ветки 1.x](https://github.com/modelcontextprotocol/python-sdk/tree/v1.x) · [psutil](https://psutil.readthedocs.io/) · [NVIDIA NVML](https://docs.nvidia.com/deploy/nvml-api/)
+[Roadmap](ROADMAP.md) · [Project state](docs/PROJECT_STATE.md) · [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/decisions/) · [Lessons](docs/LESSONS.md) · [Changelog](CHANGELOG.md) · [Agent instructions](AGENTS.md)

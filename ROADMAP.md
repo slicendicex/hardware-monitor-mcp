@@ -1,25 +1,15 @@
-# Дорожная карта Hardware Monitor MCP
+# Hardware Monitor MCP roadmap
 
-Этот документ задаёт направление Local AI Lab. Концептуальные изменения согласуются с пользователем. Статус Completed означает выполнение критериев строки. Переход к реализации следующей версии требует отдельного указания.
+Agree on scope changes with the user. Start the next version only when requested.
 
-| Version | Scope | Статус | Зависит от |
+| Version | Status | Depends on | Scope and acceptance criteria |
 |---|---|---|---|
-| v0.1 | Hardware telemetry snapshots and read-only MCP tools | Completed | Базовая версия |
-| v0.2 | Continuous hardware monitoring | Planned | v0.1 |
-| v0.3 | SQLite persistence and metrics history | Planned | v0.2 |
-| v0.4 | LM Studio API integration | Planned | v0.1–v0.3 |
-| v0.5 | Automated LLM benchmarking | Planned | v0.3 и v0.4 |
-| v0.6 | Comparison of models and inference configurations | Planned | v0.5 |
-| v1.0 | Complete local LLM research and observability toolkit | Planned | v0.1–v0.6 |
+| v0.1 | Completed | Base | Read CPU, RAM, NVIDIA GPU, and system details on Windows. The MCP smoke test calls all five read-only hardware tools and checks structured JSON and UTC. Tests cover missing GPUs and sensor failures. |
+| v0.2 | Planned | v0.1 | Sample hardware periodically in memory. A session returns a UTC time series and stops cleanly. Handle missing readings and preserve the snapshot contract. |
+| v0.3 | Planned | v0.2 | Persist hardware samples in SQLite. A time-range query after restart returns saved readings, units, timestamps, and sensor gaps. |
+| v0.4 | Planned | v0.1–v0.3 | Correlate hardware samples with model information from the local LM Studio API. Verify on LM Studio and keep hardware telemetry available during LM Studio outages. |
+| v0.5 | Planned | v0.3, v0.4 | Automate one reproducible LLM benchmark. A rerun from saved inputs records a separate result with the model, configuration, readings, and status. |
+| v0.6 | Planned | v0.5 | Compare models and inference configurations. Show which settings and metrics differ between two runs and flag conditions that prevent comparison. |
+| v1.0 | Planned | v0.1–v0.6 | Document and reproduce the full Windows workflow from collection to comparison. Pass regression checks and document known limitations. |
 
-Согласованное дополнение к v0.1 до начала v0.2 — LLM Monitor с read-only статусом LM Studio и локальной историей инференса. Для него выделена собственная таблица SQLite. В v0.3 запланировано хранение аппаратных замеров, а в v0.4 — связь этих замеров с LM Studio. [Решение по LLM Monitor](docs/decisions/004-llm-monitor.md).
-
-| Версия | Цель и границы | Основные задачи | Критерии готовности |
-|---|---|---|---|
-| v0.1 | Получить локальный снимок Windows по запросу через MCP | Собрать CPU, RAM и NVIDIA GPU, описать систему, объединить показания с UTC-меткой | На Windows получены показания оборудования. Локальный smoke-тест вызывает все пять read-only инструментов и проверяет структурированный JSON и UTC. Тесты покрывают отсутствие GPU и отказ датчика. |
-| v0.2 | Наблюдать изменения показателей в течение сеанса, в памяти процесса | Организовать периодическую выборку, определить интервал и жизненный цикл сбора | За сеанс получена последовательность замеров с UTC. Сбор корректно останавливается, недоступность датчика обработана, разовый снимок сохраняет контракт. |
-| v0.3 | Читать историю замеров после перезапуска | Определить схему SQLite, сохранять выборки и читать их за период | После перезапуска запрос за период возвращает сохранённые значения, единицы, время и пропуски датчиков. |
-| v0.4 | Связать аппаратные наблюдения с локальной LM Studio через её API | Определить поддерживаемые вызовы API, получить сведения о модели, обработать недоступность сервиса | Интеграция проверена на локальной LM Studio. Отключение LM Studio сохраняет доступ к аппаратной телеметрии. |
-| v0.5 | Автоматически воспроизводить один сценарий бенчмарка LLM | Определить входные условия, выполнять сценарий и связывать результат с телеметрией прогона | Повторный запуск по сохранённым условиям даёт отдельный результат с моделью, конфигурацией, измерениями и статусом прогона. |
-| v0.6 | Сопоставлять результаты моделей и конфигураций инференса | Выбирать сопоставимые прогоны, показывать различия условий и метрик | Для двух прогонов можно установить, что менялось и как различаются метрики. Несопоставимые условия явно видны. |
-| v1.0 | Объединить реализованные версии в локальный исследовательский комплект | Проверить сквозной сценарий и подготовить воспроизводимое руководство | На целевой Windows по руководству воспроизведён путь от сбора телеметрии до сравнения результатов, пройдены регрессионные проверки и описаны ограничения. |
+The approved v0.1 LLM Monitor addendum provides status and inference history in its own SQLite table. Hardware history belongs to v0.3 and correlation to v0.4. [ADR-004](docs/decisions/004-llm-monitor.md)

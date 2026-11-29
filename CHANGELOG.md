@@ -1,32 +1,20 @@
-# Журнал изменений
+# Changelog
 
-## Дополнение к v0.1 (в разработке)
+## v0.1 addendum (unreleased)
 
-- Добавлен LLM Monitor с тремя read-only инструментами для статуса LM Studio, последнего инференса и истории.
-- Один сборщик на MCP-приложение опрашивает REST API, переподключает поток `lms` при обрыве и хранит до 10 000 записей SQLite без текста промптов и ответов.
-- Задача автозапуска сервера привязывает срок жизни дочернего `lms.exe` к Windows Job Object.
-- Дочерний процесс `lms` подключается к LM Studio по loopback в обход унаследованного HTTP-прокси.
+- Added three read-only LM Studio tools for status, latest inference, and history. [Tool reference](README.md#llm-monitor)
+- Added one background REST poller and LMS log subscription per server. The CLI bypasses the proxy for loopback and reconnects after a disconnect.
+- Store up to 10,000 inference records in SQLite and discard prompt and response text.
+- Bind the LMS CLI lifetime to the Windows server task.
 
-## v0.1 (пакет 0.1.0)
+## v0.1 (package 0.1.0)
 
-### Added
-
-- Пять MCP-инструментов для разового измерения CPU, RAM, NVIDIA GPU, описания оборудования и последовательного снимка с UTC-меткой.
-- Структурированные результаты, единицы измерения в названиях полей и причины недоступности датчиков.
-- Локальная точка Streamable HTTP, модульные проверки psutil и NVML, интеграционный тест MCP и инструкции для Windows.
-
-### Changed
-
-Первый выпуск устанавливает исходный контракт инструментов. Предыдущей версии для сравнения нет.
-
-### Fixed
-
-При проверке первого выпуска уточнены аннотации возвращаемых словарей. Интеграционный тест подтвердил наличие structuredContent у всех пяти инструментов.
-
-- Задача автозапуска туннеля ждёт успешного MCP `initialize` до 60 секунд. При остановке задачи Windows завершает запущенный ею клиент. Добавлен локальный журнал запуска с фиксированными сообщениями.
+- Added five read-only hardware tools with structured results, explicit units, and reasons for missing values. The smoke test verifies `structuredContent` for each tool.
+- Added loopback Streamable HTTP, Windows setup, and psutil and NVML tests.
+- Tunnel startup waits up to 60 seconds for MCP initialization, logs startup events, and stops the client with its Windows task.
 
 ### Known limitations
 
-- Учитывается первая NVIDIA GPU. Набор доступных датчиков зависит от Windows-драйвера.
-- Частота CPU в Windows может быть номинальной. Температура CPU не собирается.
-- Замеры в снимке последовательны. Метка UTC обозначает окончание сбора.
+- Reads the first NVIDIA GPU. Available sensors depend on the driver.
+- Windows may report nominal CPU frequency. CPU temperature is unavailable.
+- Snapshot reads are sequential. The UTC timestamp marks completion.
