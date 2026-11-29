@@ -82,7 +82,7 @@ def test_worker_launches_only_after_initialize(monkeypatch, tmp_path, ready):
     attempts.run.return_value = subprocess.CompletedProcess([], 37)
     monkeypatch.setattr(startup, "clients", attempts.clients)
     monkeypatch.setattr(startup, "settings", attempts.settings)
-    monkeypatch.setattr(startup, "bind_tunnel_lifetime", attempts.bind)
+    monkeypatch.setattr(startup, "bind_worker_lifetime", attempts.bind)
     monkeypatch.setattr(startup, "mcp_initialized", attempts.initialize)
     monkeypatch.setattr(startup.subprocess, "run", attempts.run)
     if not ready:
@@ -118,6 +118,18 @@ def test_worker_does_not_log_exception_payload(monkeypatch, tmp_path):
     assert "sensitive payload" not in log
 
 
+def test_server_worker_binds_lifetime_before_running_mcp(monkeypatch):
+    calls = Mock()
+    monkeypatch.setattr(startup, "listeners", lambda: [])
+    monkeypatch.setattr(startup, "bind_worker_lifetime", calls.bind)
+    monkeypatch.setattr(startup.os, "chdir", calls.chdir)
+    monkeypatch.setattr(startup.runpy, "run_module", calls.run)
+
+    assert startup.worker("server") == 0
+    assert [call[0] for call in calls.mock_calls] == ["bind", "chdir", "run"]
+    calls.run.assert_called_once_with("hardware_monitor.server", run_name="__main__")
+
+
 def test_forced_pythonw_stop_ends_worker_and_child(tmp_path):
     pid_file = tmp_path / "child.pid"
     code = """
@@ -125,9 +137,9 @@ import subprocess
 import os
 import sys
 from pathlib import Path
-from ops.windows_startup import bind_tunnel_lifetime
+from ops.windows_startup import bind_worker_lifetime
 
-bind_tunnel_lifetime()
+bind_worker_lifetime()
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
 pid_file = Path(sys.argv[1])
 pending = pid_file.with_suffix(".tmp")

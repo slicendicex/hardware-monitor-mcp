@@ -150,7 +150,7 @@ def log_tunnel(event):
         pass
 
 
-def bind_tunnel_lifetime():
+def bind_worker_lifetime():
     # The child inherits job membership at creation, including during a task stop.
     job = win32job.CreateJobObject(None, "")
     limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
@@ -178,7 +178,7 @@ def tunnel_worker():
     if clients():
         log_tunnel("Startup skipped because the tunnel client is already running.")
         return 20
-    bind_tunnel_lifetime()
+    bind_worker_lifetime()
     env = os.environ.copy()
     env.update(values)
     env.update(LOG_FILE="stdout", LOG_HTTP_RAW_UNSAFE="false", OPEN_WEB_UI="false")
@@ -200,6 +200,7 @@ def worker(role):
     if role == "server":
         if any(c.laddr.port == 8765 for c in listeners()):
             return 20
+        bind_worker_lifetime()
         os.chdir(ROOT)
         runpy.run_module("hardware_monitor.server", run_name="__main__")
         return 0

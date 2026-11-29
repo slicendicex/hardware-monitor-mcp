@@ -12,6 +12,8 @@
 | v0.6 | Comparison of models and inference configurations | Planned | v0.5 |
 | v1.0 | Complete local LLM research and observability toolkit | Planned | v0.1–v0.6 |
 
+Согласованное дополнение к v0.1 до начала v0.2 — LLM Monitor с read-only статусом LM Studio и локальной историей инференса. Для него выделена собственная таблица SQLite. В v0.3 запланировано хранение аппаратных замеров, а в v0.4 — связь этих замеров с LM Studio. [Решение по LLM Monitor](docs/decisions/004-llm-monitor.md).
+
 | Версия | Цель и границы | Основные задачи | Критерии готовности |
 |---|---|---|---|
 | v0.1 | Получить локальный снимок Windows по запросу через MCP | Собрать CPU, RAM и NVIDIA GPU, описать систему, объединить показания с UTC-меткой | На Windows получены показания оборудования. Локальный smoke-тест вызывает все пять read-only инструментов и проверяет структурированный JSON и UTC. Тесты покрывают отсутствие GPU и отказ датчика. |
