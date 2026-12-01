@@ -26,6 +26,8 @@ Run LM Studio and put `lms.exe` on the MCP user's `PATH`. Enable the local REST 
 
 SQLite keeps the latest 10,000 records in `%LOCALAPPDATA%\HardwareMonitorMCP\inference.sqlite3`. Records contain UTC timestamps, model IDs, and available token counts, throughput, and timing. Prompt and response text are discarded. The stream reconnects after a disconnect. Events missed while it was down may be absent from history.
 
+The Windows HTTP service owns collection. The optional MCP stdio transport reads the same database and reports its local collection status as `not_collected`. Use HTTP to check the collector's REST and stream health.
+
 ## Verify locally
 
 ```powershell

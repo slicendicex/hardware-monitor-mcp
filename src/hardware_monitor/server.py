@@ -27,6 +27,10 @@ class HardwareMonitorServer(FastMCP):
                      monitor.get_lmstudio_status, monitor.get_last_inference, monitor.get_inference_history):
             self.tool(annotations=ToolAnnotations(readOnlyHint=True))(tool)
 
+    async def run_stdio_async(self):
+        self.monitor.use_shared_history()
+        await super().run_stdio_async()
+
     def streamable_http_app(self):
         app = super().streamable_http_app()
         mcp_lifespan = app.router.lifespan_context

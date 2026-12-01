@@ -31,6 +31,8 @@ Missing readings use `null` and a reason in `unavailable`. The GPU result contai
 
 ## LLM Monitor
 
-The ASGI lifespan owns one collector. It polls REST every five seconds without a proxy and reads JSON Lines from one `lms` process using fixed arguments. The child gets loopback entries in `NO_PROXY`. After a disconnect, the collector retries with a 1–30 second delay. Shutdown terminates the child.
+The HTTP ASGI lifespan owns the collector. Stdio opens the same history read-only. The collector polls REST every five seconds without a proxy and reads JSON Lines from one `lms` process using fixed arguments. The child gets loopback entries in `NO_PROXY`. After a disconnect, the collector retries with a 1–30 second delay. Shutdown terminates the child.
 
 The parser accepts `llm.prediction.output` frames up to 1 MiB, converts Unix milliseconds to UTC, and stores only allowed metadata and statistics. Missing metrics use `null`. Stored history stays readable during REST or CLI outages while SQLite is available. [ADR-004](decisions/004-llm-monitor.md)
+
+SQLite enforces a unique key derived from timestamp, model ID, and normalized metrics. Upgrading a legacy database reserves each key on its oldest matching row and preserves existing rows and public IDs. The retention cap counts rows across gaps in IDs.

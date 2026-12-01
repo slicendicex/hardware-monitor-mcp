@@ -120,6 +120,11 @@ class LMStudioMonitor:
         self._storage = health("starting")
         self._last_event = None
 
+    def use_shared_history(self):
+        self._rest = {**health("not_collected", "http_collector_only"), "loaded_models": None}
+        self._stream = health("not_collected", "http_collector_only")
+        self._storage = health("read_only", "shared_history")
+
     @asynccontextmanager
     async def lifespan(self):
         self._stop.clear()
@@ -208,9 +213,9 @@ class LMStudioMonitor:
                             break
                         record = inference_record(frame)
                         if record is not None:
-                            self._last_event = record["timestamp_utc"]
                             try:
                                 self.store.append(record)
+                                self._last_event = max(self._last_event or "", record["timestamp_utc"])
                                 self._storage = health("available")
                             except (OSError, sqlite3.Error):
                                 self._storage = health("unavailable", "database_write_failed")
